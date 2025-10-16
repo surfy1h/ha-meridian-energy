@@ -601,7 +601,15 @@ class MeridianPortalTester:
 def load_config() -> Dict[str, Any]:
     """Load configuration from config.json if it exists"""
     try:
-        with open("config.json", "r") as f:
+        # Try local directory first (when running from /workspace/test)
+        cfg_path = "config.json"
+        try:
+            with open(cfg_path, "r") as f:
+                return json.load(f)
+        except FileNotFoundError:
+            pass
+        # Fallback to repository root config
+        with open("test/config.json", "r") as f:
             return json.load(f)
     except FileNotFoundError:
         return {}

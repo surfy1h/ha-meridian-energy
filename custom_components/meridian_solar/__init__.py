@@ -201,8 +201,8 @@ class MeridianSolarDataUpdateCoordinator(DataUpdateCoordinator):
                     if form_action:
                         action_url = form_action.group(1)
                         _LOGGER.debug(f"Form action: {action_url}")
-                        # Store the correct action URL for later use
-                        self._form_action_url = urljoin(self.login_url, action_url) if action_url.startswith('/') else action_url
+                        # Always resolve against login_url to handle relative and absolute paths uniformly
+                        self._form_action_url = urljoin(self.login_url, action_url)
                         _LOGGER.debug(f"Will submit to: {self._form_action_url}")
                     else:
                         _LOGGER.debug("No form action found, using current URL")
@@ -311,7 +311,7 @@ class MeridianSolarDataUpdateCoordinator(DataUpdateCoordinator):
         try:
             headers = {
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
-                "Referer": LOGIN_URL
+                "Referer": self.login_url
             }
             
             async with self._session.get(self.dashboard_url, headers=headers) as response:
@@ -358,8 +358,8 @@ class MeridianSolarDataUpdateCoordinator(DataUpdateCoordinator):
                 "Referer": self.dashboard_url
             }
             
-            # Check the specific usage chart page
-            usage_chart_url = "https://secure.meridianenergy.co.nz/usage"
+            # Check the specific usage chart page relative to discovered base URL
+            usage_chart_url = urljoin(self.dashboard_url, "usage")
             _LOGGER.debug(f"Checking usage chart: {usage_chart_url}")
             
             async with asyncio.timeout(30):
@@ -435,8 +435,8 @@ class MeridianSolarDataUpdateCoordinator(DataUpdateCoordinator):
                 "Referer": self.dashboard_url
             }
             
-            # Check the specific feed-in report page
-            feed_in_url = "https://secure.meridianenergy.co.nz/feed_in_report"
+            # Check the specific feed-in report page relative to discovered base URL
+            feed_in_url = urljoin(self.dashboard_url, "feed_in_report")
             _LOGGER.debug(f"Checking feed-in report: {feed_in_url}")
             
             async with self._session.get(feed_in_url, headers=headers) as response:
@@ -527,10 +527,10 @@ class MeridianSolarDataUpdateCoordinator(DataUpdateCoordinator):
             
             # Try common CSV download URLs
             csv_urls = [
-                "https://secure.meridianenergy.co.nz/feed_in_report.csv",
-                "https://secure.meridianenergy.co.nz/feed_in_report/download",
-                "https://secure.meridianenergy.co.nz/feed_in_report/export",
-                "https://secure.meridianenergy.co.nz/customers/feed_in_report.csv"
+                urljoin(self.dashboard_url, "feed_in_report.csv"),
+                urljoin(self.dashboard_url, "feed_in_report/download"),
+                urljoin(self.dashboard_url, "feed_in_report/export"),
+                urljoin(self.dashboard_url, "customers/feed_in_report.csv"),
             ]
             
             for csv_url in csv_urls:
@@ -614,8 +614,8 @@ class MeridianSolarDataUpdateCoordinator(DataUpdateCoordinator):
                     continue
                 
                 try:
-                    meter_element = parts[2]  # Feed-in or Consumption
-                    date = parts[3]
+                    meter_element = parts[2].strip()  # Feed-in or Consumption
+                    date = parts[3].strip()
                     
                     # Only process today's data
                     if date != today:
@@ -688,7 +688,7 @@ class MeridianSolarDataUpdateCoordinator(DataUpdateCoordinator):
                             continue
                         
                         try:
-                            meter_element = parts[2]
+                            meter_element = parts[2].strip()
                             half_hour_values = []
                             for i in range(4, min(52, len(parts))):
                                 try:
@@ -738,7 +738,7 @@ class MeridianSolarDataUpdateCoordinator(DataUpdateCoordinator):
             try:
                 headers = {
                     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
-                    "Referer": LOGIN_URL
+                    "Referer": self.login_url
                 }
                 
                 async with asyncio.timeout(30):
@@ -864,10 +864,10 @@ class MeridianSolarDataUpdateCoordinator(DataUpdateCoordinator):
         # Pages that might contain rate information
         rate_pages = [
             (self.dashboard_url, "dashboard"),
-            ("https://secure.meridianenergy.co.nz/billing", "billing"),
-            ("https://secure.meridianenergy.co.nz/account", "account"),
-            ("https://secure.meridianenergy.co.nz/usage", "usage"),
-            ("https://secure.meridianenergy.co.nz/rates", "rates"),
+            (urljoin(self.dashboard_url, "billing"), "billing"),
+            (urljoin(self.dashboard_url, "account"), "account"),
+            (urljoin(self.dashboard_url, "usage"), "usage"),
+            (urljoin(self.dashboard_url, "rates"), "rates"),
         ]
         
         for url, page_type in rate_pages:
@@ -1092,37 +1092,35 @@ class MeridianSolarDataUpdateCoordinator(DataUpdateCoordinator):
                          data.get("current_rate"), data.get("next_rate"), data.get("solar_generation"),
                          data.get("daily_consumption"), data.get("daily_feed_in"), data.get("average_daily_use"))
 
-            # Validate data structure
-            required_keys = ["current_rate", "next_rate", "solar_generation", "daily_consumption", "daily_feed_in"]
-            for key in required_keys:
-                if key not in data:
-                    _LOGGER.warning(f"⚠️ Missing required data key: {key}, setting to 0.0")
-                    data[key] = 0.0
+            # Validate data structure with correct defaults per field
+            defaults: dict[str, float] = {
+                "current_rate": 0.25,
+                "next_rate": 0.25,
+                "solar_generation": 0.0,
+                "daily_consumption": 0.0,
+                "daily_feed_in": 0.0,
+            }
+            for key, default in defaults.items():
+                if key not in data or data[key] is None:
+                    _LOGGER.warning("⚠️ Missing required data key: %s, setting to default %s", key, default)
+                    data[key] = default
 
             _LOGGER.info("✅ Data validation complete, returning to coordinator")
             return data
 
         except UpdateFailed as update_err:
-            # Re-raise UpdateFailed exceptions as-is but with more logging
-            _LOGGER.error(f"❌ UpdateFailed exception: {update_err}")
+            _LOGGER.error("❌ UpdateFailed exception: %s", update_err)
+            # Reset session so next cycle can try fresh
+            await self._reset_session_on_error()
             raise
         except Exception as err:
-            _LOGGER.error(f"❌ Unexpected error in data update: {err}")
-            _LOGGER.error(f"Exception type: {type(err).__name__}")
+            _LOGGER.error("❌ Unexpected error in data update: %s", err)
+            _LOGGER.error("Exception type: %s", type(err).__name__)
             # Log full traceback for debugging
             import traceback
-            _LOGGER.debug(f"Full traceback: {traceback.format_exc()}")
-            raise UpdateFailed(f"Error communicating with portal: {err}")
-            
-            # Try to close and recreate session on error
-            if self._session and not self._session.closed:
-                try:
-                    await self._session.close()
-                except Exception:
-                    pass
-                self._session = None
-                self._logged_in = False
-            
+            _LOGGER.debug("Full traceback: %s", traceback.format_exc())
+            # Reset session so next cycle can try fresh
+            await self._reset_session_on_error()
             raise UpdateFailed(f"Error communicating with portal: {err}")
 
     async def async_stop(self):
@@ -1136,6 +1134,18 @@ class MeridianSolarDataUpdateCoordinator(DataUpdateCoordinator):
             finally:
                 self._session = None
                 self._logged_in = False
+
+    async def _reset_session_on_error(self) -> None:
+        """Reset HTTP session and login state after an error to allow clean retries."""
+        try:
+            if self._session and not self._session.closed:
+                await self._session.close()
+        except Exception:
+            # Best-effort close
+            pass
+        finally:
+            self._session = None
+            self._logged_in = False
 
     async def get_historical_data(self, days: int = 7) -> dict:
         """Get historical solar generation data from portal."""
@@ -1211,7 +1221,7 @@ class MeridianSolarDataUpdateCoordinator(DataUpdateCoordinator):
     async def get_diagnostics_data(self) -> dict[str, Any]:
         """Return diagnostics data for debugging."""
         diagnostics = {
-            "username": self.username,
+            "username": "***redacted***",
             "logged_in": self._logged_in,
             "retry_count": self._retry_count,
             "urls": {
