@@ -77,7 +77,7 @@ class MeridianSolarBaseSensor(CoordinatorEntity, SensorEntity):
         return {
             "last_update": last_update,
             "update_interval": update_interval,
-            "integration_version": "2.2.5",
+            "integration_version": "2.3.1",
         }
 
 class MeridianSolarRateSensor(MeridianSolarBaseSensor):

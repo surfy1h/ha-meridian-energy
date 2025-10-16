@@ -25,7 +25,11 @@ async def test_sensor_data_extraction():
     
     # Load credentials
     try:
-        with open("config.json", "r") as f:
+        # Prefer local config for test dir; fallback to test/config.json
+        cfg_path = "config.json"
+        if not os.path.exists(cfg_path):
+            cfg_path = os.path.join("test", "config.json")
+        with open(cfg_path, "r") as f:
             config = json.load(f)
     except FileNotFoundError:
         print("❌ config.json not found")

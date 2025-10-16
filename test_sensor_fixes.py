@@ -6,8 +6,8 @@ Test the sensor fixes to ensure they never return "Unavailable"
 import sys
 import os
 
-# Add the integration path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'custom_components', 'meridian_solar'))
+# Add the integration path (repo root/custom_components/meridian_solar)
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), 'custom_components', 'meridian_solar')))
 
 class MockCoordinator:
     """Mock coordinator for testing"""
